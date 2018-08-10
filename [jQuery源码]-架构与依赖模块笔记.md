@@ -25,4 +25,4 @@
 	return jQuery;
 }));`
 
-![](http://img.mukewang.com/53fa8fec0001754806930473.jpg)
+![jQuery的模块依赖网](http://img.mukewang.com/53fa8fec0001754806930473.jpg)
