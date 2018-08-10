@@ -1,4 +1,4 @@
-## 总体结构
+### 总体结构
 
 ```
 ;(function(global, factory) {
@@ -23,6 +23,9 @@
 	// AJAX交互
 	// 动画引擎
 	return jQuery;
-}));`
+}));
+```
+
+### jQuery的模块依赖网
 
 ![jQuery的模块依赖网](http://img.mukewang.com/53fa8fec0001754806930473.jpg)
