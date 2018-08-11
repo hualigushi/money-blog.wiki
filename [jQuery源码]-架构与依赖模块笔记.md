@@ -61,3 +61,368 @@
  D.返回这个新对象
 
 最后一点就说明了，我们只要返回一个新对象即可。其实new操作符主要是把原型链跟实例的this关联起来，这才是最关键的一点，所以我们如果需要原型链就必须要new操作符来进行处理。否则this则变成window对象了。
+
+### jQuery.Callbacks()的API列表如下：
+
+```
+callbacks.add()        ：回调列表中添加一个回调或回调的集合。
+callbacks.disable()    ：禁用回调列表中的回调。
+callbacks.disabled()   ：确定回调列表是否已被禁用。 
+callbacks.empty()      ：从列表中删除所有的回调。
+callbacks.fire()       ：用给定的参数调用所有的回调。
+callbacks.fired()      ：访问给定的上下文和参数列表中的所有回调。 
+callbacks.fireWith()   ：访问给定的上下文和参数列表中的所有回调。
+callbacks.has()        ：确定列表中是否提供一个回调。
+callbacks.lock()       ：锁定当前状态的回调列表。
+callbacks.locked()     ：确定回调列表是否已被锁定。
+callbacks.remove()     ：从回调列表中的删除一个回调或回调集合。
+```
+
+
+### 参数的缓存设计
+
+Callbacks是可以是接受的字符串的组合传参数，可以使用空格分割，代码如下：
+
+```
+var opts = 'unique memory';
+var object = {}
+jQuery.each(opts.match(/\S+/g) || [], function(_, flag) {
+  object[flag] = true;
+});
+```
+
+这样的操作其实是不需要重复的，所以我们可以设计一个缓存池，用来储存重复的操作：
+
+```
+var optionsCache = {};
+function createOptions(options) {
+  var object = optionsCache[options] = {};
+  jQuery.each(options.match(rnotwhite) || [], function(_, flag) {
+    object[flag] = true;
+  });
+  return object;
+}
+```
+
+所以我们传递参数的时候，如果参数是字符串，我们可以直接从optionsCache缓存中去查找：
+
+```
+options = typeof options === "string" ?
+        ( optionsCache[ options ] || createOptions( options ) ) :
+        jQuery.extend( {}, options );
+```
+
+### once的设计
+
+```
+function fn1(val){
+    console.log('fn1 says ' + val);
+}
+var cbs = $.Callbacks('once');
+cbs.add(fn1);
+cbs.fire('foo');
+cbs.fire('foo');
+```
+
+once定义是很明确的，确保这个回调列表只执行（ .fire() ）一次(像一个递延 Deferred)，所以针对这种once的处理可以有多种不同的途径实现。
+
+1、add的时候抛弃
+
+2、在fire的时候抛弃多个。
+
+但是jQuery是在执行第一个fire的时候直接给清空list列表了，然后在add的地方给判断下list是否存在，从而达到这样的处理。
+
+```
+function Callbacks(options) {
+  var list = [];
+  var self;
+  self = {
+    add: function(fn) {
+      list.push(fn)
+    },
+    fire: function(args) {
+      if (list) {
+        list.forEach(function(fn) {
+          fn(args);
+        })
+        if (options === 'once') {
+          list = undefined;
+        }
+      }
+    }
+  }
+  return self;
+}
+```
+
+在fire之后，判断参数是否为once，直接把list给清理掉，所以之后的所有fire都被抛弃掉了，而从达到了once的效果
+
+jQuery.Callbacks的处理
+
+在fire中调用了 self.disable(); 方法
+
+```
+// 禁用回调列表中的回调。
+disable: function() {
+    list = stack = memory = undefined;
+    return this;
+}
+```
+
+### memory的设计
+
+```
+function Callbacks(options) {
+  var list = [];
+  var self;
+  var firingStart;
+  var memory;
+
+  function _fire(data) {
+    memory = options === 'memory' && data;
+    firingIndex = firingStart || 0;
+    firingStart = 0;
+    firingLength = list.length;
+    for (; list && firingIndex < firingLength; firingIndex++) {
+      list[firingIndex](data)
+    }
+  }
+
+  self = {
+    add: function(fn) {
+      var start = list.length;
+      list.push(fn)
+      if (memory) {
+        firingStart = start; //获取最后一值
+        _fire(memory);
+      }
+    },
+    fire: function(args) {
+      if (list) {
+        _fire(args)
+      }
+    }
+  }
+  return self;
+}
+```
+
+首先add之后要能触发fire的动作，所以我们把fire作为内部的一个私有方法实现_fire，比较合逻辑，这样外部的fire只是一个门面方法的调用。
+
+私有变量memory缓存这上一个参数的属性，我们靠firingStart用来定位最后通过add增加的回调数据的索引。在遍历的时候直接通过firingStart的起始索引定位，然后传递memory的参数，而且实现这种“保持以前的值”的设计。
+
+
+###jQuery缓存的设计思路
+
+数据缓存，jQuery现在支持两种：
+
+1. dom元素，数据存储在jQuery.cache中。
+2. 普通js对象，数据存储在该对象中。
+
+首先先要在内存中开辟一个区域，用来保存数据，jQuery用cache对象{},那么所有的数据无法就是针对cache的CURD操作了。
+
+1:如果是DOM元素，通过分配一个唯一的关联id把DOM元素和该DOM元素的数据缓存对象关联起来，关联id被附加到以jQuery.expando的值命名的属性上，数据存储在全局缓存对象jQuery.cache中。在读取、设置、移除数据时，将通过关联id从全局缓存对象jQuery.cache中找到关联的数据缓存对象，然后在数据缓存对象上执行读取、设置、移除操作。
+
+2:如果是Javascript对象，数据则直接存储在该Javascript对象的属性jQuery.expando上。在读取、设置、移除数据时，实际上是对Javascript对象的数据缓存对象执行读取、设置、移除操作。
+
+3:为了避免jQuery内部使用的数据和用户自定义的数据发生冲突，数据缓存模块把内部数据存储在数据缓存对象上，把自定义数据存储在数据缓存对象的属性data上。
+
+所以jQuery在数据缓存的处理抽出一个Data类出来，通过2组不同的实例，分别处理不同的处理类型：
+
+```
+var data_priv = new Data();
+var data_user = new Data();
+```
+
+
+
+### Deferred源码剖析
+
+```
+function Deferred(){
+      //内部deferred对象
+      var deferred = {};
+
+      //定义的基本接口
+      //Callbacks(once memory)的用法，就是只执行一次，并且保持以前的值
+      // 每个元组分别包含一些与当前deferred相关的信息: 
+      // 分别是：触发回调函数列表执行(函数名)，添加回调函数（函数名），回调函数列表（jQuery.Callbacks对象），deferred最终状态（第三组数据除外）
+      // 总体而言，三个元组会有对应的三个callbacklist对应于doneList, failList, processList
+      var tuples = [
+        ["resolve", "done", jQuery.Callbacks("once memory"), "resolved"],
+        ["reject", "fail", jQuery.Callbacks("once memory"), "rejected"],
+        ["notify", "progress", jQuery.Callbacks("memory")]
+      ];
+
+      //deferred的状态，三种：pending(初始状态), resolved(解决状态), rejected(拒绝状态)
+      //其实就是tuples最后定义的
+      var state = "pending";
+
+      //内部promise对象,作用：
+      //1：通过promise.promise( deferred );混入到deferred中使用
+      //2：可以生成一个受限的deferred对象，
+      //   不在拥有resolve(With), reject(With), notify(With)这些能改变deferred对象状态并且执行callbacklist的方法了
+      //   换句话只能读，不能改变了
+      //扩展
+      //  done fail pipe process 
+      var promise = {
+        state: function() {},
+        always: function() {},
+        then: function() {},
+        promise: function(obj) {
+          return obj != null ? jQuery.extend(obj, promise) : promise;
+        }
+      }
+
+      //管道接口,API别名
+      promise.pipe = promise.then;
+
+      //遍历tuples
+      //把定义的接口混入到deferred中
+      jQuery.each(tuples, function(i, tuple) {
+        var list = tuple[2],
+          stateString = tuple[3];
+
+          // 给上面的promise对象添加done，fail，process方法
+          // 分别引用三个不同 jQuery.Callbacks("once memory")对象的add方法，在初始化就构建成了对象
+          // 向各自的回调函数列表list（各自闭包中）中添加回调函数，互不干扰
+          // promise = {
+          //    done:
+          //    fail:
+          //    process
+          // }
+          promise[tuple[1]] = list.add;
+
+        if (stateString) {
+          list.add(function() {
+            state = stateString;
+          }, tuples[i ^ 1][2].disable, tuples[2][2].lock);
+        }
+        deferred[tuple[0]] = function() {
+          deferred[tuple[0] + "With"](this === deferred ? promise : this, arguments);
+          return this;
+        };
+        deferred[tuple[0] + "With"] = list.fireWith;
+      });
+      //混入方法
+      promise.promise(deferred);
+
+      return deferred;
+    }
+```
+
+Deferred自身则围绕这三组数据进行更高层次的抽象
+
+  ☑ 触发回调函数列表执行(函数名)
+
+  ☑ 添加回调函数（函数名）
+
+  ☑ 回调函数列表（jQuery.Callbacks对象）
+
+  ☑ Deferred最终状态（第三组数据除外）
+
+
+```
+var tuples = [
+  // action, add listener, listener list, final state
+  ["resolve", "done", jQuery.Callbacks("once memory"), "resolved"],
+  ["reject", "fail", jQuery.Callbacks("once memory"), "rejected"],
+  ["notify", "progress", jQuery.Callbacks("memory")]
+]
+```
+
+这里抽象出2组阵营：
+
+1组：回调方法/事件订阅 
+
+`done、fail、progress`
+
+2组：通知方法/事件发布    
+
+`resolve、reject、notify、resolveWith、rejectWith、notifyWith`
+
+Tuples元素集，其实是把相同有共同特性的代码的给合并成一种结构，然后来一次处理。
+
+```
+jQuery.each(tuples, function(i, tuple) {
+   
+})
+```
+
+对于Tuples的3条数据集是分2部分处理的：
+
+第一部分将回调函数存入
+
+`promise[ tuple[1] ] = list.add;`
+
+其实就是给promise赋予3个回调函数
+
+```
+promise.done = $.Callbacks("once memory").add
+promise.fail = $.Callbacks("once memory").add
+promise.progressl = $.Callbacks("memory").add
+```
+
+如果存在Deferred最终状态，默认会预先向doneList，failList中的list添加三个回调函数。
+
+```
+if (stateString) {
+  list.add(function() {
+    state = stateString;
+  }, tuples[i ^ 1][2].disable, tuples[2][2].lock);
+}
+```
+
+这里有个小技巧：
+
+i ^ 1 按位异或运算符
+
+所以实际上第二个传参数是1、0索引对调了，所以取值是failList.disable与doneList.disable。
+
+通过stateString有值这个条件，预先向doneList,failList中的list添加三个回调函数，分别是:
+
+```
+doneList : [changeState, failList.disable, processList.lock]
+failList : [changeState, doneList.disable, processList.lock]
+```
+
+☑ changeState 改变状态的匿名函数，deferred的状态，分为三种：pending(初始状态), resolved(解决状态), rejected(拒绝状态)；
+
+  ☑ 不论deferred对象最终是resolve（还是reject），在首先改变对象状态之后，都会disable另一个函数列表failList(或者doneList)；
+
+  ☑ 然后lock processList保持其状态，最后执行剩下的之前done（或者fail）进来的回调函数。
+
+所以第一步最终都是围绕这add方法：
+
+  ☑ done/fail/是list.add也就是callbacks.add，将回调函数存入回调对象中。
+
+  ☑ resolve/reject/notify 是 callbacks.fireWith，执行回调函数；
+
+  ☑ resolveWith/rejectWith/notifyWith 是 callbacks.fireWith 队列方法引用。
+
+最后合并promise到Deferred。
+
+```
+promise.promise( deferred );
+jQuery.extend( obj, promise );
+```
+
+所以最终通过工厂方法Deferred构建的异步对象带的所有的方法了，return内部的deferred对象了。
+
+### when方法的设计
+
+整个流程：
+
+  1. 传递了多个异步对象，然后遍历每个异步对象给每一个对象绑定done、fail、progess方法，无非就是监听每一个异步的状态（成功，失败），如果是完成了自然会激活done方法。
+
+  2. updateFunc是监听方法，通过判断异步对象执行的次数来决定是不是已经完成了所有的处理或者是失败处理
+
+  3. 因为when也要形成异步操作，比如when().done()，所以内部必须新建一个jQuery.Deferred()对象，用来给后面链式调用。
+
+  4. 此刻监听所有异步对象(d1,d2...)的updateFunc的处理都完毕了，会给一个正确的通知给when后面的done方法，因为done是通过第三步jQuery.Deferred()创建的，所以此时就需要发送消息到这个上面，即：
+
+`deferred.resolveWith(contexts, values);`
+
+5. 内部的jQuery.Deferred()因为外部绑定了when().done(),所以done自然就收到了updateFunc给的消息了，可以继续之后的操作了。
+
+整个when的设计其实最终还是依赖了jQuery.Deferred内部处理的机制
