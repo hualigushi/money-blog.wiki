@@ -118,6 +118,7 @@
 最后一点就说明了，我们只要返回一个新对象即可。其实new操作符主要是把原型链跟实例的this关联起来，这才是最关键的一点，所以我们如果需要原型链就必须要new操作符来进行处理。否则this则变成window对象了。
 
 
+### jQuery.fn.init
 
 ```
 jQuery = function( selector, context ) {
@@ -163,6 +164,8 @@ jQuery.prototype.init.prototype = jQuery.prototype;
 jQuery().css();
 ```
 
+### CSS驼峰
+
 ```
 rmsPrefix = /^-ms-/
 
@@ -176,6 +179,8 @@ margin-left : marginLeft
 
 -2d : 2d
 ```
+
+### 原型
 
 ```
 jQuery.fn = jQuery.prototype = {  //添加实例属性和方法
@@ -221,7 +226,7 @@ jQuery.fn = jQuery.prototype = {  //添加实例属性和方法
 };
 ```
 
-### init
+### init源码
 
 ```
 	init: function( selector, context, rootjQuery ) {
@@ -320,6 +325,7 @@ jQuery.fn = jQuery.prototype = {  //添加实例属性和方法
 	}
 
 --------------------------------------------------------------------------------
+
 $(""), $(null), $(undefined), $(false)
 
 $('#div1') $('.box') $('div')  $('#div1 div.box')
