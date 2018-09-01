@@ -75,6 +75,11 @@
 
 
 
+
+
+***
+
+
 ### jQuery的模块依赖网
 
 ![jQuery的模块依赖网](http://img.mukewang.com/53fa8fec0001754806930473.jpg)
@@ -92,9 +97,10 @@
 ```
 
 1. window和undefined都是为了减少变量查找所经过的scope作用域。当window通过传递给闭包内部之后，在闭包内部使用它的时候，可以把它当成一个局部变量，显然比原先在window scope下查找的时候要快一些。
-  2、
 
 2. undefined也是同样的道理，其实这个undefined并不是JavaScript数据类型的undefined，而是一个普普通通的变量名。只是因为没给它传递值，它的值就是undefined，undefined并不是JavaScript的保留字。
+
+3.便于压缩，不传参的情况下window不能压缩
 
 
 ### 分离构造器
@@ -110,6 +116,52 @@
  D.返回这个新对象
 
 最后一点就说明了，我们只要返回一个新对象即可。其实new操作符主要是把原型链跟实例的this关联起来，这才是最关键的一点，所以我们如果需要原型链就必须要new操作符来进行处理。否则this则变成window对象了。
+
+
+
+```
+jQuery = function( selector, context ) {
+	        // The jQuery object is actually just the init constructor 'enhanced'
+		return new jQuery.fn.init( selector, context, rootjQuery );
+	}
+
+jQuery.fn = jQuery.prototype = {
+	// The current version of jQuery being used
+	jquery: core_version,
+
+	constructor: jQuery,
+	init: function( selector, context, rootjQuery ) {
+                  return this;
+              }
+        }
+
+// Give the init function the jQuery prototype for later instantiation
+jQuery.fn.init.prototype = jQuery.fn;
+
+原理 ：
+function Aaa(){
+}
+Aaa.prototype.init = function(){
+};
+Aaa.prototype.css = function(){
+};
+
+var a1 = new Aaa();
+a1.init();
+a1.css();
+
+
+function jQuery(){
+	return new jQuery.prototype.init();
+}
+jQuery.prototype.init = function(){
+};
+jQuery.prototype.css = function(){
+};
+jQuery.prototype.init.prototype = jQuery.prototype;
+
+jQuery().css();
+```
 
 ### jQuery.Callbacks()的API列表如下：
 
