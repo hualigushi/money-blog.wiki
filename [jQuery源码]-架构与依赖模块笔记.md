@@ -497,6 +497,10 @@ jQuery.extend({
 });
 ```
 
+### ready
+
+![https://github.com/hualigushi/money-blog/blob/master/jquery-ready.JPG](https://github.com/hualigushi/money-blog/blob/master/jquery-ready.JPG)
+
 
 ### jQuery.Callbacks()的API列表如下：
 
